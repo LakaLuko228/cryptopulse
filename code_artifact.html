@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="ru" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CryptoPulse — Мини-биржа и трекер валют</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-main: #070b14;
+            --bg-panel: #0d1424;
+            --bg-card: #111a2e;
+            --border-subtle: rgba(148, 163, 184, 0.14);
+            --accent-blue: #3b82f6;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: radial-gradient(circle at top right, #0f1b33 0%, var(--bg-main) 50%, #05080f 100%);
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+
+        .navbar-custom {
+            background: rgba(13, 20, 36, 0.85);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .panel-box {
+            background-color: var(--bg-panel);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        .asset-card {
+            background: linear-gradient(145deg, var(--bg-card) 0%, #0c1322 100%);
+            border: 1px solid var(--border-subtle);
+            border-radius: 14px;
+            cursor: pointer;
+            transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+            height: 100%;
+        }
+
+        .asset-card:hover {
+            transform: translateY(-3px);
+            border-color: rgba(59, 130, 246, 0.55);
+            box-shadow: 0 10px 24px rgba(15, 23, 42, 0.55);
+        }
+
+        .asset-card.selected-card {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.45);
+        }
+
+        .asset-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.85rem;
+            background: rgba(59, 130, 246, 0.14);
+            color: #93c5fd;
+            border: 1px solid rgba(59, 130, 246, 0.28);
+        }
+
+        .price-value { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .progress-slim { height: 6px; background-color: rgba(148, 163, 184, 0.14); border-radius: 999px; overflow: hidden; }
+        .form-control, .form-select { background-color: #0a101d; border-color: var(--border-subtle); color: #f1f5f9; border-radius: 10px; }
+        .form-control:focus, .form-select:focus { background-color: #0a101d; border-color: var(--accent-blue); box-shadow: 0 0 0 0.2rem rgba(59, 130, 246, 0.2); color: #f8fafc; }
+        .btn-accent { background: linear-gradient(135deg, #2563eb, #0284c7); border: none; color: #fff; border-radius: 10px; font-weight: 500; }
+        .btn-accent:hover:not(:disabled) { background: linear-gradient(135deg, #1d4ed8, #0369a1); color: #fff; }
+        .history-list { max-height: 290px; overflow-y: auto; }
+        .history-item { background-color: #0a101d; border: 1px solid var(--border-subtle); border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-custom sticky-top py-3">
+        <div class="container">
+            <div class="d-flex align-items-center gap-2">
+                <div class="rounded-3 bg-primary bg-opacity-25 border border-primary border-opacity-50 px-2 py-1">
+                    <i class="bi bi-currency-exchange text-info fs-5"></i>
+                </div>
+                <div>
+                    <span class="fw-bold fs-5">CryptoPulse</span>
+                    <div class="text-secondary small lh-1">Мини-биржа и трекер курсов</div>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3 mt-2 mt-sm-0">
+                <span id="networkStatus" class="badge rounded-pill bg-secondary bg-opacity-25 border border-secondary border-opacity-50 text-light px-3 py-2" title="Режим загрузки данных">
+                    <i class="bi bi-circle-fill me-1 small"></i>Инициализация...
+                </span>
+                <span id="liveClock" class="text-info small fw-medium" title="Текущее локальное время">
+                    <i class="bi bi-clock-history me-1"></i>--:--:--
+                </span>
+                <span id="lastUpdate" class="text-secondary small" title="Время последней синхронизации с API">
+                    <i class="bi bi-cloud-check me-1"></i>Синхр.: --:--:--
+                </span>
+                <button id="refreshBtn" type="button" class="btn btn-accent btn-sm px-3 py-2 d-inline-flex align-items-center gap-2">
+                    <span id="refreshSpinner" class="spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
+                    <i id="refreshIcon" class="bi bi-arrow-clockwise"></i>
+                    <span>Обновить курсы</span>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3 mt-5" style="z-index: 1080;"></div>
+
+    <main class="container py-4">
+        <section class="panel-box p-3 mb-4">
+            <div class="row g-2 align-items-center">
+                <div class="col-12 col-md-5">
+                    <div class="input-group">
+                        <span class="input-group-text bg-transparent border-end-0 text-secondary" style="border-color: var(--border-subtle);">
+                            <i class="bi bi-search"></i>
+                        </span>
+                        <input id="searchInput" type="text" class="form-control border-start-0" placeholder="Поиск по коду или названию (BTC, EUR, SOL)...">
+                    </div>
+                </div>
+                <div class="col-8 col-md-4">
+                    <select id="filterSelect" class="form-select" aria-label="Фильтр активов">
+                        <option value="all">Фильтр: Все активы</option>
+                        <option value="crypto">Только криптовалюта</option>
+                        <option value="fiat">Только валюты</option>
+                        <option value="up">Только в росте (24ч &gt; 0%)</option>
+                    </select>
+                </div>
+                <div class="col-4 col-md-3 text-end">
+                    <span id="cardsCount" class="badge bg-dark border border-secondary border-opacity-25 text-secondary px-3 py-2">Найдено: 0</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 text-uppercase text-secondary fw-semibold mb-0">
+                    <i class="bi bi-graph-up-arrow me-2 text-primary"></i>Котировки в рублях
+                </h2>
+                <small id="rateSourceHint" class="text-secondary">Источник: CoinGecko API</small>
+            </div>
+            <div id="cardsGrid" class="row g-3"></div>
+        </section>
+
+        <section class="row g-4">
+            <div class="col-12 col-lg-5">
+                <div class="panel-box p-4 h-100">
+                    <h2 class="h5 fw-semibold mb-3"><i class="bi bi-calculator me-2 text-info"></i>Калькулятор обмена</h2>
+                    <div class="mb-3">
+                        <label for="amountInput" class="form-label text-secondary small">Сумма для обмена</label>
+                        <input id="amountInput" type="number" class="form-control form-control-lg" value="1" min="0.0001" step="any">
+                    </div>
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-5">
+                            <label for="fromSelect" class="form-label text-secondary small">Отдаёте</label>
+                            <select id="fromSelect" class="form-select"></select>
+                        </div>
+                        <div class="col-2 text-center">
+                            <button id="swapBtn" type="button" class="btn btn-outline-secondary w-100" title="Поменять валюты местами">
+                                <i class="bi bi-arrow-left-right"></i>
+                            </button>
+                        </div>
+                        <div class="col-5">
+                            <label for="toSelect" class="form-label text-secondary small">Получаете</label>
+                            <select id="toSelect" class="form-select"></select>
+                        </div>
+                    </div>
+                    <div class="p-3 rounded-3 mb-3" style="background-color: #080d18; border: 1px solid var(--border-subtle);">
+                        <div class="text-secondary small mb-1">Итоговый расчёт по текущему курсу:</div>
+                        <div id="conversionResult" class="fs-4 fw-bold text-info price-value">0.00</div>
+                        <div id="conversionRateInfo" class="text-secondary small mt-1">1 BTC = 0 RUB</div>
+                    </div>
+                    <button id="recordTradeBtn" type="button" class="btn btn-accent w-100 py-2">
+                        <i class="bi bi-plus-circle me-2"></i>Зафиксировать обмен в историю
+                    </button>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-7">
+                <div class="panel-box p-4 h-100 d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 class="h5 fw-semibold mb-0"><i class="bi bi-journal-text me-2 text-primary"></i>История конвертаций</h2>
+                        <button id="clearHistoryBtn" type="button" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-trash3 me-1"></i>Очистить всё
+                        </button>
+                    </div>
+                    <div id="historySummary" class="row g-2 mb-3 d-none">
+                        <div class="col-6">
+                            <div class="p-2 px-3 rounded-3" style="background-color: #080d18; border: 1px solid var(--border-subtle);">
+                                <div class="text-secondary" style="font-size: 0.75rem;">Сумма транзакций</div>
+                                <div id="totalVolumeRub" class="fw-bold price-value text-light">0.00 ₽</div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="p-2 px-3 rounded-3" style="background-color: #080d18; border: 1px solid var(--border-subtle);">
+                                <div class="text-secondary" style="font-size: 0.75rem;">Прибыль / убыток (P&amp;L)</div>
+                                <div id="totalPnlRub" class="fw-bold price-value text-secondary">0.00 ₽</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="historyEmpty" class="text-center text-secondary py-5 my-auto border border-dashed rounded-3" style="border-color: var(--border-subtle) !important;">
+                        <i class="bi bi-inbox fs-2 d-block mb-2 opacity-50"></i>
+                        Записей пока нет. Нажмите «Зафиксировать обмен» или Enter в поле суммы.
+                    </div>
+                    <div id="historyList" class="history-list d-flex flex-column gap-2 d-none"></div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    'use strict';
+
+    const BASE_ASSETS = [
+        { code: 'BTC', name: 'Bitcoin', apiId: 'bitcoin', type: 'crypto' },
+        { code: 'ETH', name: 'Ethereum', apiId: 'ethereum', type: 'crypto' },
+        { code: 'SOL', name: 'Solana', apiId: 'solana', type: 'crypto' },
+        { code: 'TON', name: 'Toncoin', apiId: 'the-open-network', type: 'crypto' },
+        { code: 'BNB', name: 'BNB', apiId: 'binancecoin', type: 'crypto' },
+        { code: 'XRP', name: 'XRP', apiId: 'ripple', type: 'crypto' },
+        { code: 'ADA', name: 'Cardano', apiId: 'cardano', type: 'crypto' },
+        { code: 'DOGE', name: 'Dogecoin', apiId: 'dogecoin', type: 'crypto' },
+        { code: 'LINK', name: 'Chainlink', apiId: 'chainlink', type: 'crypto' },
+        { code: 'DOT', name: 'Polkadot', apiId: 'polkadot', type: 'crypto' },
+       
+        { code: 'USD', name: 'Доллар США', apiId: 'usd-coin', type: 'fiat' },
+        { code: 'EUR', name: 'Евро', apiId: 'euro-coin', type: 'fiat' },
+        { code: 'GBP', name: 'Фунт стерлингов', apiId: null, type: 'fiat' },
+        { code: 'JPY', name: 'Иена', apiId: null, type: 'fiat' }
+    ];
+
+    const FALLBACK_PRICES_RUB = {
+        BTC: 9500000, ETH: 330000, SOL: 21000, TON: 560, BNB: 66000,
+        XRP: 205, ADA: 88, DOGE: 34, LINK: 1950, DOT: 680,
+        RUB: 1, USD: 98, EUR: 103, GBP: 124, JPY: 0.64
+    };
+
+    const CRYPTO_IDS = BASE_ASSETS
+        .filter(function (a) { return a.apiId; })
+        .map(function (a) { return a.apiId; })
+        .join(',');
+
+    let marketData = BASE_ASSETS.map(function (item) {
+        const price = FALLBACK_PRICES_RUB[item.code] || 0;
+        return Object.assign({}, item, { price: price, rawPrice: price, change: 0 });
+    });
+
+    let tradeHistory = [];
+    let currentFilter = 'all';
+    let selectedCardCode = 'BTC';
+
+    const cardsGrid = document.getElementById('cardsGrid');
+    const cardsCount = document.getElementById('cardsCount');
+    const rateSourceHint = document.getElementById('rateSourceHint');
+    const searchInput = document.getElementById('searchInput');
+    const filterSelect = document.getElementById('filterSelect');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const refreshSpinner = document.getElementById('refreshSpinner');
+    const refreshIcon = document.getElementById('refreshIcon');
+    const networkStatus = document.getElementById('networkStatus');
+    const liveClock = document.getElementById('liveClock');
+    const lastUpdate = document.getElementById('lastUpdate');
+    const toastContainer = document.getElementById('toastContainer');
+
+    const amountInput = document.getElementById('amountInput');
+    const fromSelect = document.getElementById('fromSelect');
+    const toSelect = document.getElementById('toSelect');
+    const swapBtn = document.getElementById('swapBtn');
+    const conversionResult = document.getElementById('conversionResult');
+    const conversionRateInfo = document.getElementById('conversionRateInfo');
+    const recordTradeBtn = document.getElementById('recordTradeBtn');
+
+    const historySummary = document.getElementById('historySummary');
+    const totalVolumeRub = document.getElementById('totalVolumeRub');
+    const totalPnlRub = document.getElementById('totalPnlRub');
+    const historyList = document.getElementById('historyList');
+    const historyEmpty = document.getElementById('historyEmpty');
+    const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+
+    function startLiveClock() {
+        function tick() {
+            const now = new Date();
+            liveClock.innerHTML = '<i class="bi bi-clock-history me-1"></i>' + now.toLocaleTimeString('ru-RU');
+            liveClock.setAttribute('title', 'Текущее локальное время: ' + now.toLocaleString('ru-RU'));
+        }
+        tick();
+        setInterval(tick, 1000);
+    }
+
+    function showToast(message, variant) {
+        const toastEl = document.createElement('div');
+        const bgClass = variant === 'danger' ? 'text-bg-danger' : (variant === 'warning' ? 'text-bg-warning' : 'text-bg-primary');
+        toastEl.className = 'toast align-items-center border-0 show ' + bgClass;
+        toastEl.setAttribute('role', 'alert');
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'd-flex';
+
+        const body = document.createElement('div');
+        body.className = 'toast-body small fw-medium';
+        body.textContent = message;
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'btn-close btn-close-white me-2 m-auto';
+        closeBtn.setAttribute('aria-label', 'Закрыть');
+        closeBtn.addEventListener('click', function () { toastEl.remove(); });
+
+        wrapper.append(body, closeBtn);
+        toastEl.append(wrapper);
+        toastContainer.append(toastEl);
+
+        setTimeout(function () {
+            if (toastEl.parentNode) toastEl.remove();
+        }, 3500);
+    }
+
+    function formatRateValue(val) {
+        if (!isFinite(val) || val <= 0) return '0';
+        if (val >= 1000) return val.toFixed(2);
+        if (val >= 1) return val.toFixed(4);
+        return val.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+    }
+
+    function setAmountFromSelectedAsset() {
+        const rate = getAssetRubPrice(fromSelect.value);
+        amountInput.value = formatRateValue(rate);
+    }
+    let swapByRubPrice = false;
+
+    function formatInputRate(val) {
+        if (!isFinite(val) || val <= 0) return '1';
+        if (val >= 1000) return val.toFixed(2);
+        if (val >= 1) return val.toFixed(4);
+        return val.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+    }
+
+    function formatPrice(val) {
+        if (val >= 1000) return val.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (val >= 1) return val.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+        if (val >= 0.0001) return val.toLocaleString('ru-RU', { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+        return val.toLocaleString('ru-RU', { minimumFractionDigits: 6, maximumFractionDigits: 8 });
+    }
+
+    function getAssetRubPrice(code) {
+        if (code === 'RUB') return 1;
+        const asset = marketData.find(function (a) { return a.code === code; });
+        if (asset && typeof asset.price === 'number' && asset.price > 0) {
+            return asset.price;
+        }
+        return FALLBACK_PRICES_RUB[code] || 0;
+    }
+
+    function populateSelects() {
+        fromSelect.innerHTML = '';
+        toSelect.innerHTML = '';
+
+        const selectAssets = marketData.some(function (a) { return a.code === 'RUB'; })
+            ? marketData
+            : marketData.concat([{ code: 'RUB', name: 'Российский рубль', type: 'fiat' }]);
+
+        selectAssets.forEach(function (asset) {
+            const optFrom = document.createElement('option');
+            optFrom.value = asset.code;
+            optFrom.textContent = asset.code + ' — ' + asset.name;
+            fromSelect.append(optFrom);
+
+            const optTo = document.createElement('option');
+            optTo.value = asset.code;
+            optTo.textContent = asset.code + ' — ' + asset.name;
+            toSelect.append(optTo);
+        });
+
+        fromSelect.value = 'BTC';
+        toSelect.value = 'RUB';
+    }
+
+    function renderCards() {
+        const query = searchInput.value.trim().toLowerCase();
+        cardsGrid.innerHTML = '';
+
+        const filtered = marketData.filter(function (item) {
+            const matchesSearch = item.code.toLowerCase().includes(query) || item.name.toLowerCase().includes(query);
+            if (!matchesSearch) return false;
+            if (currentFilter === 'crypto') return item.type === 'crypto';
+            if (currentFilter === 'fiat') return item.type === 'fiat';
+            if (currentFilter === 'up') return item.change > 0;
+            if (item.code === 'RUB') return false;
+            return true;
+        });
+
+        cardsCount.textContent = 'Найдено: ' + filtered.length;
+
+        if (filtered.length === 0) {
+            const emptyCol = document.createElement('div');
+            emptyCol.className = 'col-12';
+            emptyCol.innerHTML = '<div class="panel-box p-4 text-center text-secondary">По текущему фильтру активы не найдены. Нажмите Escape для сброса.</div>';
+            cardsGrid.append(emptyCol);
+            return;
+        }
+
+        filtered.forEach(function (asset) {
+            const isUp = asset.change >= 0;
+            const absChange = Math.min(Math.abs(asset.change), 15);
+            const progressWidth = Math.max(8, Math.round((absChange / 15) * 100));
+
+            const col = document.createElement('div');
+            col.className = 'col-6 col-md-4 col-lg-3';
+
+            const card = document.createElement('article');
+            card.className = 'asset-card p-3 d-flex flex-column justify-content-between';
+            if (asset.code === selectedCardCode) card.classList.add('selected-card');
+            card.setAttribute('data-currency', asset.code);
+            card.setAttribute('data-trend', isUp ? 'up' : 'down');
+            card.setAttribute('title', 'Нажмите, чтобы выбрать ' + asset.code + ' в калькуляторе');
+
+            const topRow = document.createElement('div');
+            topRow.className = 'd-flex justify-content-between align-items-start mb-3';
+
+            const titleGroup = document.createElement('div');
+            titleGroup.className = 'd-flex align-items-center gap-2';
+
+            const icon = document.createElement('div');
+            icon.className = 'asset-icon';
+            icon.textContent = asset.code.slice(0, 3);
+
+            const nameBlock = document.createElement('div');
+            nameBlock.innerHTML = '<div class="fw-bold lh-1">' + asset.code + '</div><div class="text-secondary small mt-1">' + asset.name + '</div>';
+            titleGroup.append(icon, nameBlock);
+
+            const badge = document.createElement('span');
+            badge.className = 'badge rounded-pill ' + (isUp ? 'bg-success bg-opacity-25 text-success' : 'bg-danger bg-opacity-25 text-danger');
+            badge.textContent = (isUp ? '+' : '') + asset.change.toFixed(2) + '%';
+
+            topRow.append(titleGroup, badge);
+
+            const priceEl = document.createElement('div');
+            priceEl.className = 'fs-5 fw-bold price-value mb-2';
+            priceEl.textContent = formatPrice(asset.price) + ' ₽';
+            priceEl.setAttribute('title', 'Точное значение API: ' + asset.rawPrice + ' RUB');
+
+            const progressLabel = document.createElement('div');
+            progressLabel.className = 'd-flex justify-content-between small text-secondary mb-1';
+            progressLabel.innerHTML = '<span>Импульс 24ч</span><span>' + (isUp ? 'Рост' : 'Снижение') + '</span>';
+
+            const progressWrap = document.createElement('div');
+            progressWrap.className = 'progress progress-slim';
+
+            const progressBar = document.createElement('div');
+            progressBar.className = 'progress-bar ' + (isUp ? 'bg-success' : 'bg-danger');
+            progressBar.setAttribute('role', 'progressbar');
+            progressBar.setAttribute('style', 'width: ' + progressWidth + '%');
+            progressBar.setAttribute('aria-valuenow', String(progressWidth));
+            progressBar.setAttribute('aria-valuemin', '0');
+            progressBar.setAttribute('aria-valuemax', '100');
+
+            progressWrap.append(progressBar);
+
+            const bottomGroup = document.createElement('div');
+            bottomGroup.append(priceEl, progressLabel, progressWrap);
+
+            card.append(topRow, bottomGroup);
+            col.append(card);
+            cardsGrid.append(col);
+        });
+    }
+
+    function calculateConversion() {
+        const amount = parseFloat(amountInput.value);
+        const fromCode = fromSelect.value;
+        const toCode = toSelect.value;
+        const fromPrice = getAssetRubPrice(fromCode);
+        const toPrice = getAssetRubPrice(toCode);
+
+        if (!fromPrice || !toPrice || isNaN(amount) || amount <= 0) {
+            conversionResult.textContent = '0.00';
+            conversionRateInfo.textContent = 'Введите корректную сумму больше нуля';
+            return null;
+        }
+
+        if (swapByRubPrice && fromCode === 'RUB' && toCode !== 'RUB') {
+            const total = amount / toPrice;
+            conversionResult.textContent = formatPrice(total) + ' ' + toCode;
+            conversionRateInfo.textContent = 'Цена 1 ' + toCode + ': ' + formatPrice(toPrice) + ' ₽ · Введено в ₽';
+            return { amount: amount, from: fromCode, to: toCode, total: total, rate: 1 / toPrice };
+        }
+
+        const rate = fromPrice / toPrice;
+        const total = amount * rate;
+
+        conversionResult.textContent = formatPrice(total) + ' ' + toCode;
+        conversionRateInfo.textContent =
+            'Цена 1 ' + fromCode + ': ' + formatPrice(fromPrice) + ' ₽ · ' +
+            '1 ' + fromCode + ' = ' + formatPrice(rate) + ' ' + toCode;
+
+        return { amount: amount, from: fromCode, to: toCode, total: total, rate: rate };
+    }
+
+    function renderHistory() {
+        historyList.innerHTML = '';
+
+        if (tradeHistory.length === 0) {
+            if (historySummary) historySummary.classList.add('d-none');
+            historyList.classList.add('d-none');
+            historyEmpty.classList.remove('d-none');
+            return;
+        }
+
+        if (historySummary) historySummary.classList.remove('d-none');
+        historyEmpty.classList.add('d-none');
+        historyList.classList.remove('d-none');
+
+        let volumeSum = 0;
+        let pnlSum = 0;
+
+        tradeHistory.forEach(function (trade) {
+            const fromRub = getAssetRubPrice(trade.from);
+            const toRub = getAssetRubPrice(trade.to);
+            const currentRate = toRub ? fromRub / toRub : trade.rateAtRecord;
+            const currentTotal = trade.amount * currentRate;
+            const pnlRub = (currentTotal - trade.recordedTotal) * toRub;
+
+            volumeSum += trade.amount * fromRub;
+            pnlSum += pnlRub;
+
+            const item = document.createElement('div');
+            item.className = 'history-item p-2 px-3 d-flex justify-content-between align-items-center gap-2';
+
+            const isProfit = pnlRub >= 0;
+            const pnlText = (isProfit ? '+' : '') + formatPrice(pnlRub) + ' ₽';
+            const pnlClass = Math.abs(pnlRub) < 0.01 ? 'text-secondary' : (isProfit ? 'text-success' : 'text-danger');
+
+            const info = document.createElement('div');
+            info.innerHTML =
+                '<div class="fw-medium small price-value">' + formatPrice(trade.amount) + ' ' + trade.from + ' → ' + formatPrice(trade.recordedTotal) + ' ' + trade.to + '</div>' +
+                '<div class="text-secondary" style="font-size: 0.75rem;">' + trade.time + ' · P&amp;L: <span class="' + pnlClass + ' fw-semibold">' + pnlText + '</span></div>';
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn btn-sm btn-outline-danger py-0 px-2';
+            delBtn.setAttribute('data-action', 'delete-history');
+            delBtn.setAttribute('data-id', String(trade.id));
+            delBtn.textContent = '×';
+
+            item.append(info, delBtn);
+            historyList.prepend(item);
+        });
+
+        if (totalVolumeRub) totalVolumeRub.textContent = formatPrice(volumeSum) + ' ₽';
+        if (totalPnlRub) {
+            const sign = pnlSum > 0 ? '+' : '';
+            totalPnlRub.textContent = sign + formatPrice(pnlSum) + ' ₽';
+            totalPnlRub.className = 'fw-bold price-value ' + (Math.abs(pnlSum) < 0.01 ? 'text-secondary' : (pnlSum > 0 ? 'text-success' : 'text-danger'));
+        }
+    }
+
+    function recordTrade() {
+        const result = calculateConversion();
+        if (!result) {
+            showToast('Укажите корректную сумму для фиксации обмена', 'warning');
+            return;
+        }
+
+        tradeHistory.push({
+            id: Date.now() + Math.random(),
+            amount: result.amount,
+            from: result.from,
+            to: result.to,
+            recordedTotal: result.total,
+            rateAtRecord: result.rate,
+            time: new Date().toLocaleTimeString('ru-RU')
+        });
+
+        renderHistory();
+        showToast('Обмен ' + result.from + ' → ' + result.to + ' добавлен в историю', 'primary');
+    }
+
+    function updateStatusBadge(isLive) {
+        const now = new Date();
+        lastUpdate.innerHTML = '<i class="bi bi-cloud-check me-1"></i>Синхр.: ' + now.toLocaleTimeString('ru-RU');
+        lastUpdate.setAttribute('title', 'Последняя синхронизация: ' + now.toLocaleString('ru-RU'));
+
+        networkStatus.className = 'badge rounded-pill border px-3 py-2';
+        if (isLive) {
+            networkStatus.classList.add('bg-success', 'bg-opacity-25', 'border-success', 'text-success');
+            networkStatus.innerHTML = '<i class="bi bi-broadcast me-1"></i>Live API';
+        } else {
+            networkStatus.classList.add('bg-warning', 'bg-opacity-25', 'border-warning', 'text-warning');
+            networkStatus.innerHTML = '<i class="bi bi-cpu me-1"></i>Fallback';
+        }
+    }
+
+    function fetchWithTimeout(url, options, timeoutMs) {
+        const controller = new AbortController();
+        const opts = Object.assign({}, options || {}, { signal: controller.signal });
+
+        return new Promise(function (resolve, reject) {
+            const timer = setTimeout(function () {
+                controller.abort();
+                reject(new Error('Таймаут запроса (' + timeoutMs + ' мс)'));
+            }, timeoutMs);
+
+            fetch(url, opts)
+                .then(function (response) {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
+                })
+                .then(function (data) {
+                    clearTimeout(timer);
+                    resolve(data);
+                })
+                .catch(function (err) {
+                    clearTimeout(timer);
+                    reject(err);
+                });
+        });
+    }
+
+    function fetchRates() {
+        refreshBtn.setAttribute('disabled', 'disabled');
+        refreshSpinner.classList.remove('d-none');
+        refreshIcon.classList.add('d-none');
+
+        const url = 'https://api.coingecko.com/api/v3/simple/price?ids=' + CRYPTO_IDS + '&vs_currencies=rub&include_24hr_change=true';
+
+        fetchWithTimeout(url, { cache: 'no-store' }, 6000)
+            .then(function (data) {
+                marketData = marketData.map(function (asset) {
+                    if (asset.code === 'RUB') {
+                        return Object.assign({}, asset, { price: 1, rawPrice: 1, change: 0 });
+                    }
+                    if (asset.apiId && data[asset.apiId] && typeof data[asset.apiId].rub === 'number') {
+                        const exactRub = Number(data[asset.apiId].rub);
+                        return Object.assign({}, asset, {
+                            price: exactRub,
+                            rawPrice: exactRub,
+                            change: Number((data[asset.apiId].rub_24h_change || 0).toFixed(2))
+                        });
+                    }
+                    return asset;
+                });
+
+                if (rateSourceHint) rateSourceHint.textContent = 'CoinGecko API';
+                updateStatusBadge(true);
+                showToast('Курсы обновлены', 'primary');
+            })
+            .catch(function (error) {
+                console.warn('Ошибка API:', error.message);
+                if (rateSourceHint) rateSourceHint.textContent = 'Fallback • показаны последние значения';
+                updateStatusBadge(false);
+                showToast('API не ответил или превысил таймаут — показаны последние данные', 'warning');
+            })
+            .finally(function () {
+                refreshBtn.removeAttribute('disabled');
+                refreshSpinner.classList.add('d-none');
+                refreshIcon.classList.remove('d-none');
+                renderCards();
+                calculateConversion();
+                renderHistory();
+            });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        startLiveClock();
+        populateSelects();
+        renderCards();
+        calculateConversion();
+        renderHistory();
+        fetchRates();
+    });
+
+    refreshBtn.addEventListener('click', fetchRates);
+
+        cardsGrid.addEventListener('click', function (event) {
+        const card = event.target.closest('.asset-card');
+        if (!card) return;
+        const code = card.getAttribute('data-currency');
+        if (!code) return;
+
+        selectedCardCode = code;
+        amountInput.value = '1';
+        fromSelect.value = code;
+        toSelect.value = code === 'RUB' ? 'USD' : 'RUB';
+        renderCards();
+        calculateConversion();
+    });
+
+    swapBtn.addEventListener('click', function () {
+        const temp = fromSelect.value;
+        fromSelect.value = toSelect.value;
+        toSelect.value = temp;
+
+        if (fromSelect.value === 'RUB' && toSelect.value !== 'RUB') {
+            swapByRubPrice = true;
+            amountInput.value = formatInputRate(getAssetRubPrice(toSelect.value));
+        } else {
+            swapByRubPrice = false;
+            amountInput.value = '1';
+        }
+
+        calculateConversion();
+    });
+
+    fromSelect.addEventListener('change', function () {
+        if (fromSelect.value === toSelect.value) {
+            toSelect.value = fromSelect.value === 'RUB' ? 'USD' : 'RUB';
+        }
+        swapByRubPrice = false;
+        amountInput.value = '1';
+        calculateConversion();
+    });
+
+    toSelect.addEventListener('change', function () {
+        if (toSelect.value === fromSelect.value) {
+            fromSelect.value = toSelect.value === 'RUB' ? 'USD' : 'RUB';
+        }
+        swapByRubPrice = false;
+        amountInput.value = '1';
+        calculateConversion();
+    });
+
+    amountInput.addEventListener('input', function () {
+        swapByRubPrice = false;
+        calculateConversion();
+    });
+
+    recordTradeBtn.addEventListener('click', recordTrade);
+
+    historyList.addEventListener('click', function (event) {
+        const targetBtn = event.target.closest('[data-action="delete-history"]');
+        if (!targetBtn) return;
+        const id = Number(targetBtn.getAttribute('data-id'));
+        tradeHistory = tradeHistory.filter(function (t) { return t.id !== id; });
+        renderHistory();
+    });
+
+    clearHistoryBtn.addEventListener('click', function () {
+        tradeHistory = [];
+        renderHistory();
+        showToast('История конвертаций очищена', 'primary');
+    });
+
+    searchInput.addEventListener('input', renderCards);
+    amountInput.addEventListener('input', calculateConversion);
+
+    filterSelect.addEventListener('change', function () {
+        currentFilter = filterSelect.value;
+        renderCards();
+    });
+
+    amountInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            recordTrade();
+        }
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            searchInput.value = '';
+            filterSelect.value = 'all';
+            currentFilter = 'all';
+            renderCards();
+            document.querySelectorAll('#toastContainer .toast').forEach(function (t) { t.remove(); });
+        }
+    });
+</script>
+</body>
+</html>
